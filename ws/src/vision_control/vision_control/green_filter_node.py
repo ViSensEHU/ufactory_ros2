@@ -57,14 +57,19 @@ class GreenFilterNode(Node):
         # BGR -> HSV
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
+
+        #Cubo marron 
+        lower_brown = np.array([0, 100, 50])
+        upper_brown = np.array([10, 210, 102])
+
         # Green thresholds
-        lower_green = np.array([35, 80, 50])
-        upper_green = np.array([85, 255, 255])
+        #lower_green = np.array([35, 80, 50])
+        #upper_green = np.array([85, 255, 255])
 
         mask = cv2.inRange(
             hsv,
-            lower_green,
-            upper_green
+            lower_brown,
+            upper_brown
         )
 
         # Morphological filtering

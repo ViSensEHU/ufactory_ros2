@@ -11,6 +11,7 @@ from std_srvs.srv import Trigger
 from geometry_msgs.msg import Point
 from sensor_msgs.msg import Image
 from cv_bridge import CvBridge
+import cv2
 
 from xarm_msgs.srv import MoveCartesian, GripperMove, SetInt16, SetInt16ById, SetFloat32
 
@@ -51,15 +52,19 @@ class GraspingNode(Node):
         self.ball_v = None
 
         self.ball_depth_mm = None
-        self.grasp_z_mm = 220.0
+        self.grasp_z_mm = 220.0 #inicializacion de bajar
 
-        self.ball_radius_mm = 10.0
-        self.camera_to_gripper_mm = 120.0
+        #self.ball_radius_mm = 10.0 #Vamos a reemplazarlo por diferencia de lectura de profundidades
+        self.mask_sub = self.create_subscription(Image, '/green_ball/mask', self.mask_callback, 10)
+
+
+        self.camera_to_gripper_mm = 130.0 #antes 120, ahora ajustado a 130 tras las pruebas (bajaba demasiado)
         self.gripper_close_drop_mm = 10.7
 
         self.center_sub = self.create_subscription(Point, '/green_ball/center', self.center_callback, 10)
         self.depth_sub = self.create_subscription(Image, '/xarm6/realsense/aligned_depth_to_color/image_raw', self.depth_callback, 10)
         
+
         # --------------------------------------------------
         # Comunicación con la FSM
         # --------------------------------------------------
@@ -68,6 +73,10 @@ class GraspingNode(Node):
 
         self.get_logger().info('GraspingNode iniciado. Esperando orden de la FSM.')
 
+
+    def mask_callback(self, msg):
+        m = self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
+        self.obj_mask = (m > 127).astype(np.uint8)   # binario 0/1
 
     def center_callback(self, msg):
 
@@ -92,6 +101,40 @@ class GraspingNode(Node):
         if (self.ball_u < 0 or self.ball_u >= w or self.ball_v < 0 or self.ball_v >= h):
             return
 
+        obj = self.obj_mask
+        if obj is None or obj.shape != depth_image.shape:
+            return
+
+        # 1) Z_arriba: mínimo (percentil bajo) sobre el objeto
+        oind = np.where(obj > 0)
+        z_obj = depth_image[oind]
+        z_obj = z_obj[(z_obj > 0) & (z_obj < 2000)]
+        if len(z_obj) == 0:
+            return
+        z_arriba = float(np.percentile(z_obj, 10))
+
+        # 2) Z_fondo: mediana sobre el anillo exterior (fondo)
+        obj_d = cv2.dilate(obj, np.ones((9, 9), np.uint8)) #dilatamos la mascara del objeto
+        ring = (obj_d - obj) > 0 #unicamente los pixeles nuevos que aparecieron al dilatar
+        rind = np.where(ring) #obtener las coordenadas donde ring=true
+        z_bg = depth_image[rind] #obtener sus profundidades
+        z_bg = z_bg[(z_bg > 0) & (z_bg < 2000)] #filtrar profundidades invalidas [0-2000] (mm)
+        if len(z_bg) == 0: #comprobar que quedan datos
+            return
+        z_fondo = float(np.median(z_bg)) #mediana de todas las profundidades del anillo
+
+        # 3) Altura y grasp_z (agarrar a media altura)
+        self.object_height_mm = z_fondo - z_arriba
+        self.target_depth_mm  = z_fondo - self.object_height_mm / 2.0
+        self.grasp_z_mm = (
+            self.target_depth_mm
+            - self.camera_to_gripper_mm
+            - self.gripper_close_drop_mm
+        )
+
+
+        self.ball_depth_mm = self.object_height_mm
+        '''
         roi_radius = 2
 
         u_min = max(0, self.ball_u - roi_radius)
@@ -147,7 +190,7 @@ class GraspingNode(Node):
         #
 
         #self.grasp_z_mm = 0.6286 * self.ball_depth_mm
-    
+        '''
 
     def stop_depth_subscription(self):
 
