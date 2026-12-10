@@ -267,6 +267,16 @@ Encender la Raspbery Pi 5 del robot xArm6. Conectarse por SHH (la contraseña es
 ssh xarm6@192.168.1.102
 ```
 
+Conectar por remoto a raspberry
+```bash
+xarm6@192.168.1.102
+```
+
+Borrar los archivos temporales para que no se quede pillado:
+```bash
+rm -rf build/ log/ install/
+```
+
 Si no existe la imagen Docker en la raspberry:
 ```bash
 cd /home/xarm6/Documents/ufactory_ros2

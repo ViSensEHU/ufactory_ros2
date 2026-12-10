@@ -60,6 +60,7 @@ class GraspingNode(Node):
 
         self.camera_to_gripper_mm = 130.0 #antes 120, ahora ajustado a 130 tras las pruebas (bajaba demasiado)
         self.gripper_close_drop_mm = 10.7
+        self.max_grasp_depth_mm = 30.0 #para no chocar con el objeto solo bajar el largo de la pinza desde el 'techo' del objeto
 
         self.center_sub = self.create_subscription(Point, '/green_ball/center', self.center_callback, 10)
         self.depth_sub = self.create_subscription(Image, '/xarm6/realsense/aligned_depth_to_color/image_raw', self.depth_callback, 10)
@@ -125,13 +126,24 @@ class GraspingNode(Node):
 
         # 3) Altura y grasp_z (agarrar a media altura)
         self.object_height_mm = z_fondo - z_arriba
-        self.target_depth_mm  = z_fondo - self.object_height_mm / 2.0
+
+        # Cuánto me adentro en el objeto desde su tope (en mm)
+        # - objetos bajos: media altura
+        # - objetos altos: máximo 55 mm desde el tope
+        offset_desde_tope = min(
+            self.object_height_mm / 2.0,
+            self.max_grasp_depth_mm
+        )
+        self.get_logger().info(f"Gana: {'object_height_mm / 2' if self.object_height_mm / 2 <= self.max_grasp_depth_mm else 'max_grasp_depth_mm'}")
+
+        # Profundidad de agarre = tope + adentro
+        self.target_depth_mm = z_arriba + offset_desde_tope
+
         self.grasp_z_mm = (
             self.target_depth_mm
             - self.camera_to_gripper_mm
             - self.gripper_close_drop_mm
         )
-
 
         self.ball_depth_mm = self.object_height_mm
         '''

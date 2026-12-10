@@ -43,6 +43,7 @@ setup(
             'main_fsm_node = vision_control.main_fsm:main',
             'main_schuko_fsm_node = vision_control.main_schuko_fsm:main',
             'depth_test_node = vision_control.depth_test_node:main',
+            'med_latencia_depth = vision_control.med_latencia_depth:main'
         ],
     },
 )
