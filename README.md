@@ -373,3 +373,70 @@ ros2 launch xarm_api xarm6_driver.launch.py robot_ip:=192.168.1.211
 ```bash
 ros2 launch vision_control schuko_grasping.launch.py
 ```
+
+# Teleoperación
+Las pruebas preliminares se han realizado con el UF850. Lanzamos el controlador del robot:
+```bash
+ros2 launch xarm_api xarm6_driver.launch.py robot_ip:=192.168.1.234
+```
+
+Para activar la teleoperación en modo de velocidad, activar el modo 5_
+```bash
+ros2 service call /xarm/motion_enable xarm_msgs/srv/SetInt16ById "{id: 8, data: 1}"
+ros2 service call /xarm/set_mode xarm_msgs/srv/SetInt16 "{data: 5}"
+ros2 service call /xarm/set_state xarm_msgs/srv/SetInt16 "{data: 0}"
+```
+
+En otra terminal, observamos los temas publicados por el controlador:
+```bash
+ros2 topic list
+```
+
+Aparecerán los siguientes temas (topics):
+```bash
+/parameter_events
+/rosout
+/ufactory/joint_states
+/ufactory/robot_states
+/ufactory/uf_ftsensor_ext_states
+/ufactory/uf_ftsensor_raw_states
+/ufactory/vc_set_cartesian_velocity
+/ufactory/vc_set_joint_velocity
+/ufactory/xarm_cgpio_states
+```
+
+Usaremos `/ufactory/vc_set_cartesian_velocity`. Podemos visualizar su interfaz:
+```bash
+ros2 interface show /ufactory/vc_set_cartesian_velocity
+```
+
+```bash
+# This format is suitable for the following topic
+#   - vc_set_joint_velocity
+#   - vc_set_cartesian_velocity
+
+# vc_set_joint_velocity/vc_set_cartesian_velocity
+float32[] speeds
+
+# vc_set_joint_velocity
+bool is_sync        true
+
+# vc_set_cartesian_velocity
+bool is_tool_coord  false
+
+# the maximum duration of the spedd, over this time will automatically set the speed to 0
+#   duration > 0: seconds, indicates the maximum number of seconds that this speed can be maintained
+#   duration == 0: always effective, will not stop automativally
+#   duration < 0: default value, only used to be compatible with the old protocol, equivalent to 0
+# avaiable for firmware_version >= 1.8.0
+float32 duration -1.0
+```
+
+Probamos a rotar la sexta articulación durante 2 segundos, por seguridad:
+```bash
+ros2 topic pub --once /ufactory/vc_set_cartesian_velocity xarm_msgs/msg/MoveVelocity "{speeds: [0.0, 0.0, 0.0, 0.0, 0.0, 1.0], is_tool_coord: false, duration: 2}"
+```
+
+Lanzamos el nodo responsable de la gestión del ratón espacial 3Dconnexion:
+```bash
+```
