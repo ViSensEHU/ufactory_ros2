@@ -52,6 +52,13 @@ RUN python3 -m pip install --break-system-packages --no-cache-dir \
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
     polars lap requests
 
+# Instalar pyspacemouse (3Dconnexion space mouse)
+RUN python3 -m pip install --break-system-packages --no-cache-dir \
+    pyspacemouse
+
+# apt install -y libhidapi-hidraw0 libhidapi-libusb0 libhidapi-dev libusb-1.0-0
+# install usbutils
+
 # Compilar xarm_ros2
 RUN . /opt/ros/jazzy/setup.sh && \
     colcon build --symlink-install

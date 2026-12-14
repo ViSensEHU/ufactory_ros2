@@ -375,6 +375,13 @@ ros2 launch vision_control schuko_grasping.launch.py
 ```
 
 # Teleoperación
+Instalar dependencias en Docker:
+```bash
+apt-get update
+python3 -m pip install --break-system-packages --no-cache-dir pyspacemouse
+apt-get install -y usbutils libhidapi-hidraw0 libhidapi-libusb0 libhidapi-dev libusb-1.0-0
+```
+
 Las pruebas preliminares se han realizado con el UF850. Lanzamos el controlador del robot:
 ```bash
 ros2 launch xarm_api xarm6_driver.launch.py robot_ip:=192.168.1.234
@@ -382,9 +389,9 @@ ros2 launch xarm_api xarm6_driver.launch.py robot_ip:=192.168.1.234
 
 Para activar la teleoperación en modo de velocidad, activar el modo 5_
 ```bash
-ros2 service call /xarm/motion_enable xarm_msgs/srv/SetInt16ById "{id: 8, data: 1}"
-ros2 service call /xarm/set_mode xarm_msgs/srv/SetInt16 "{data: 5}"
-ros2 service call /xarm/set_state xarm_msgs/srv/SetInt16 "{data: 0}"
+ros2 service call /ufactory/motion_enable xarm_msgs/srv/SetInt16ById "{id: 8, data: 1}"
+ros2 service call /ufactory/set_mode xarm_msgs/srv/SetInt16 "{data: 5}"
+ros2 service call /ufactory/set_state xarm_msgs/srv/SetInt16 "{data: 0}"
 ```
 
 En otra terminal, observamos los temas publicados por el controlador:
@@ -439,4 +446,8 @@ ros2 topic pub --once /ufactory/vc_set_cartesian_velocity xarm_msgs/msg/MoveVelo
 
 Lanzamos el nodo responsable de la gestión del ratón espacial 3Dconnexion:
 ```bash
+ros2 run spacemouse_teleop spacemouse_teleop_node --ros-args -p debug_mode:=true
 ```
+
+https://www.roboticscenter.ai/guides/spacemouse-teleoperation
+https://github.com/frankarobotics/franka_spacemouse
