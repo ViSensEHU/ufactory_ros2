@@ -15,6 +15,7 @@ setup(
         ('share/' + package_name + '/launch', ['launch/schuko_grasping.launch.py']),
         ('share/' + package_name + '/model', ['model/yolo11n.pt']),
         ('share/' + package_name + '/model', ['model/yolo26-seg_finetuning.pt']),
+        ('share/' + package_name + '/model', ['model/best.pt']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

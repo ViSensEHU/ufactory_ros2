@@ -11,6 +11,7 @@ from std_srvs.srv import Trigger
 from geometry_msgs.msg import Point
 from sensor_msgs.msg import Image
 from cv_bridge import CvBridge
+import cv2
 
 from xarm_msgs.srv import MoveCartesian, GripperMove, SetInt16, SetInt16ById, SetFloat32
 
@@ -51,11 +52,28 @@ class GraspingNode(Node):
         self.ball_v = None
 
         self.ball_depth_mm = None
-        self.grasp_z_mm = 315.0 #220.0
+        self.obj_mask = None
+        self.object_height_mm = None
+        self.target_depth_mm = None
+        self.grasp_z_mm = 220.0 #inicializacion de bajar
+
+        #self.ball_radius_mm = 10.0 #Vamos a reemplazarlo por diferencia de lectura de profundidades
+        self.mask_sub = self.create_subscription(Image, '/schuko/mask', self.mask_callback, 10)
+
+
+        # Parámetros de agarre (mismos valores que con el cubo; reajustar con
+        # pruebas sobre el conector: ver --ros-args -p ...:=valor)
+        self.declare_parameter('camera_to_gripper_mm', 130.0)
+        self.declare_parameter('gripper_close_drop_mm', 10.7)
+        self.declare_parameter('max_grasp_depth_mm', 30.0)
+        self.camera_to_gripper_mm = self.get_parameter('camera_to_gripper_mm').value
+        self.gripper_close_drop_mm = self.get_parameter('gripper_close_drop_mm').value
+        self.max_grasp_depth_mm = self.get_parameter('max_grasp_depth_mm').value
 
         self.center_sub = self.create_subscription(Point, '/schuko/center', self.center_callback, 10)
-        #self.depth_sub = self.create_subscription(Image, '/xarm6/realsense/aligned_depth_to_color/image_raw', self.depth_callback, 10)
+        self.depth_sub = self.create_subscription(Image, '/xarm6/realsense/aligned_depth_to_color/image_raw', self.depth_callback, 10)
         
+
         # --------------------------------------------------
         # Comunicación con la FSM
         # --------------------------------------------------
@@ -65,13 +83,17 @@ class GraspingNode(Node):
         self.get_logger().info('GraspingNode iniciado. Esperando orden de la FSM.')
 
 
+    def mask_callback(self, msg):
+        m = self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
+        self.obj_mask = (m > 127).astype(np.uint8)   # binario 0/1
+
     def center_callback(self, msg):
 
         self.ball_u = int(msg.x)
         self.ball_v = int(msg.y)
 
 
-    """def depth_callback(self, msg):
+    def depth_callback(self, msg):
 
         if self.ball_u is None:
             return
@@ -88,63 +110,85 @@ class GraspingNode(Node):
         if (self.ball_u < 0 or self.ball_u >= w or self.ball_v < 0 or self.ball_v >= h):
             return
 
-        roi_radius = 2
-
-        u_min = max(0, self.ball_u - roi_radius)
-        u_max = min(w, self.ball_u + roi_radius + 1)
-
-        v_min = max(0, self.ball_v - roi_radius)
-        v_max = min(h, self.ball_v + roi_radius + 1)
-
-        roi = depth_image[v_min:v_max, u_min:u_max]
-
-        valid_depths = roi[roi > 0]
-
-        if len(valid_depths) == 0:
+        obj = self.obj_mask
+        if obj is None or obj.shape != depth_image.shape:
             return
 
-        self.ball_depth_mm = float(np.mean(valid_depths))
+        # 1) Z_arriba: mínimo (percentil bajo) sobre el objeto
+        oind = np.where(obj > 0)
+        z_obj = depth_image[oind]
+        z_obj = z_obj[(z_obj > 0) & (z_obj < 2000)]
+        if len(z_obj) == 0:
+            return
+        z_arriba = float(np.percentile(z_obj, 10))
 
-        #
-        # Relación obtenida experimentalmente:
-        # 350 mm -> 220 mm
-        #
+        # 2) Z_fondo: mediana sobre el anillo exterior (fondo)
+        obj_d = cv2.dilate(obj, np.ones((9, 9), np.uint8)) #dilatamos la mascara del objeto
+        ring = (obj_d - obj) > 0 #unicamente los pixeles nuevos que aparecieron al dilatar
+        rind = np.where(ring) #obtener las coordenadas donde ring=true
+        z_bg = depth_image[rind] #obtener sus profundidades
+        z_bg = z_bg[(z_bg > 0) & (z_bg < 2000)] #filtrar profundidades invalidas [0-2000] (mm)
+        if len(z_bg) == 0: #comprobar que quedan datos
+            return
+        z_fondo = float(np.median(z_bg)) #mediana de todas las profundidades del anillo
 
-        self.grasp_z_mm = 0.6286 * self.ball_depth_mm"""
-    
+        # 3) Altura y grasp_z (agarrar a media altura)
+        self.object_height_mm = max(0.0, z_fondo - z_arriba)
 
-    """def stop_depth_subscription(self):
+        # Cuánto me adentro en el objeto desde su tope (en mm)
+        # - objetos bajos: media altura
+        # - objetos altos: máximo 55 mm desde el tope
+        offset_desde_tope = min(
+            self.object_height_mm / 2.0,
+            self.max_grasp_depth_mm
+        )
+        self.get_logger().info(
+            f"Gana: {'object_height_mm / 2' if self.object_height_mm / 2 <= self.max_grasp_depth_mm else 'max_grasp_depth_mm'}",
+            throttle_duration_sec=1.0)
+
+        # Profundidad de agarre = tope + adentro
+        self.target_depth_mm = z_arriba + offset_desde_tope
+
+        self.grasp_z_mm = (
+            self.target_depth_mm
+            - self.camera_to_gripper_mm
+            - self.gripper_close_drop_mm
+        )
+
+        self.ball_depth_mm = self.object_height_mm
+
+    def stop_depth_subscription(self):
 
         if self.depth_sub is not None:
 
             self.destroy_subscription(self.depth_sub)
             self.depth_sub = None
 
-            self.get_logger().info('Depth subscription detenida.')"""
+            self.get_logger().info('Depth subscription detenida.')
 
 
-    """def start_depth_subscription(self):
+    def start_depth_subscription(self):
 
         if self.depth_sub is None:
             self.depth_sub = self.create_subscription(Image, '/xarm6/realsense/aligned_depth_to_color/image_raw', self.depth_callback, 10)
             self.get_logger().info('Depth subscription reanudada.')
-    """
+
     
     # ==================================================
     # INICIAR GRASPING
     # ==================================================
 
     def start_callback(self, request, response):
-        """if self.ball_depth_mm is None:
+        if self.ball_depth_mm is None:
 
             response.success = False
             response.message = 'No hay medida de profundidad disponible.'
 
-            return response"""
+            return response
 
-        # self.stop_depth_subscription()
+        self.stop_depth_subscription()
         
-        #self.get_logger().info(f'Profundidad detectada: {self.ball_depth_mm:.1f} mm')
+        self.get_logger().info(f'Profundidad detectada: {self.ball_depth_mm:.1f} mm')
         self.get_logger().info(f'Desplazamiento calculado: {self.grasp_z_mm:.1f} mm')
         
         if self.active:

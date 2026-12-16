@@ -25,7 +25,7 @@ class SchukoDetectionNode(Node):
         super().__init__('schuko_detection_node')
 
         package_share_dir = get_package_share_directory('vision_control')
-        model_path = os.path.join(package_share_dir, 'model', 'yolo26-seg_finetuning.pt')
+        model_path = os.path.join(package_share_dir, 'model', 'best.pt')
         self.model = YOLO(model_path)
 
         self.get_logger().info(f'CUDA available: {torch.cuda.is_available()}')
@@ -38,6 +38,10 @@ class SchukoDetectionNode(Node):
         self.debug_pub = self.create_publisher(Image, '/schuko/debug_image', 10)
 
         self.center_pub = self.create_publisher(Point, '/schuko/center', 10)
+
+        # Máscara binaria (mono8, 0/255) del conector objetivo, a resolución
+        # de la imagen de color. La usa grasping_schuko_node junto con la depth.
+        self.mask_pub = self.create_publisher(Image, '/schuko/mask', 10)
 
         # --------------------------------------------------
         # Target tracking
@@ -59,7 +63,7 @@ class SchukoDetectionNode(Node):
 
         t0 = time.perf_counter()
 
-        results = self.model.track(frame, verbose=False, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.7, max_det=100)
+        results = self.model.track(frame, verbose=False, persist=True, tracker="bytetrack.yaml", conf=0.50, iou=0.7, max_det=100)
 
         dt = time.perf_counter() - t0
 
@@ -158,6 +162,20 @@ class SchukoDetectionNode(Node):
             center_msg.z = float(confidence)
 
             self.center_pub.publish(center_msg)
+
+            # --------------------------------------------------
+            # Publicar máscara binaria del objetivo
+            # --------------------------------------------------
+            # Se rellena el polígono en coordenadas de la imagen original
+            # (masks.xy), así no depende del reescalado/letterbox de masks.data.
+            if masks is not None and len(masks.xy[best_idx]) >= 3:
+                target_mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+                polygon = masks.xy[best_idx].astype(np.int32)
+                cv2.fillPoly(target_mask, [polygon], 255)
+
+                mask_msg = self.bridge.cv2_to_imgmsg(target_mask, encoding='mono8')
+                mask_msg.header = msg.header
+                self.mask_pub.publish(mask_msg)
 
             # --------------------------------------------------
             # Dibujar centro
